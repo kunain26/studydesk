@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StudyDesk – Student Task Manager</title>
+<meta name="description" content="A simple task manager for students, built with a layered software architecture.">
+<style>
+:root{--bg:#f5f4fb;--card:#fff;--ink:#1d1b3a;--muted:#5f5c80;--brand:#5b3df5;--brand-ink:#fff;--line:#dcd9f2;--high:#d62f4b;--med:#c27a00;--low:#1f8a5b;--warn:#fff1d6}
+@media (prefers-color-scheme:dark){:root{--bg:#14122b;--card:#1e1b40;--ink:#eeeafc;--muted:#a9a5d0;--brand:#8f7bff;--brand-ink:#14122b;--line:#34306b;--high:#ff6b85;--med:#f0b340;--low:#4fd197;--warn:#3a3217}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+.wrap{max-width:760px;margin:0 auto;padding:24px 16px 56px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}
+h1{font-size:1.8rem;margin:0;letter-spacing:-.02em}
+h2{font-size:1.2rem;margin:32px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+input,select,button{font:inherit;color:var(--ink)}
+input,select{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-width:0}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);padding:9px 14px;border-radius:8px}
+button.primary{background:var(--brand);color:var(--brand-ink);border-color:var(--brand);font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+#login{max-width:420px;margin:12vh auto 0;text-align:center}
+#login form{display:flex;gap:8px;margin-top:16px}
+#login input{flex:1}
+.hidden{display:none!important}
+#add{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px}
+@media (max-width:640px){#add{grid-template-columns:1fr 1fr}#add input[name=title],#add button{grid-column:1/-1}}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.bar input{flex:1;min-width:140px}
+.bar button[aria-pressed=true]{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+#alert{background:var(--warn);border:1px solid var(--med);border-radius:10px;padding:10px 14px;margin-bottom:12px}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+li{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-left-width:6px;border-radius:10px;padding:10px 12px}
+li.high{border-left-color:var(--high)}li.medium{border-left-color:var(--med)}li.low{border-left-color:var(--low)}
+li.done .t{text-decoration:line-through;color:var(--muted)}
+li .t{flex:1;overflow-wrap:anywhere}
+li small{display:block;color:var(--muted)}
+li input[type=checkbox]{width:20px;height:20px}
+.stats{display:flex;gap:16px;color:var(--muted);font-size:.95rem}
+.empty{text-align:center;color:var(--muted);padding:24px}
+.layers{display:grid;gap:8px}
+.layer{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--card)}
+.layer b{color:var(--brand)}
+footer{margin-top:32px;color:var(--muted);font-size:.9rem}
+</style>
+</head>
+<body>
+
+<section id="login" class="card hidden">
+  <h1>StudyDesk</h1>
+  <p>Enter your name to open your task list. Your tasks stay on this device.</p>
+  <form id="loginForm">
+    <input id="nameInput" placeholder="Your name" maxlength="30" required aria-label="Your name">
+    <button class="primary">Start</button>
+  </form>
+</section>
+
+<main id="app" class="wrap hidden">
+  <header>
+    <div><h1>StudyDesk</h1><span id="hello" style="color:var(--muted)"></span></div>
+    <button id="logout">Log out</button>
+  </header>
+
+  <div id="alert" class="hidden" role="status"></div>
+
+  <form id="add" class="card">
+    <input name="title" placeholder="What do you need to do?" maxlength="120" required aria-label="Task title">
+    <input name="due" type="date" aria-label="Due date">
+    <select name="priority" aria-label="Priority">
+      <option value="medium">Medium</option><option value="high">High</option><option value="low">Low</option>
+    </select>
+    <button class="primary">Add task</button>
+  </form>
+
+  <div class="bar">
+    <input id="search" type="search" placeholder="Search tasks" aria-label="Search tasks">
+    <button data-f="all" aria-pressed="true">All</button>
+    <button data-f="active" aria-pressed="false">Active</button>
+    <button data-f="done" aria-pressed="false">Done</button>
+  </div>
+  <div class="stats" id="stats"></div>
+  <ul id="list" style="margin-top:12px"></ul>
+
+  <h2>How this app is built</h2>
+  <div class="layers">
+    <div class="layer"><b>Presentation layer</b>: HTML, CSS and the UI functions that draw tasks and handle clicks.</div>
+    <div class="layer"><b>Service layer</b>: business rules such as validation, sorting, overdue checks and statistics.</div>
+    <div class="layer"><b>Storage layer</b>: reads and writes data. Today it uses browser storage, and it can be swapped for Cloudflare D1 without touching the other layers.</div>
+  </div>
+  <footer>Software Architecture project. Deployed as a static site on Cloudflare Pages.</footer>
+</main>
+
+<script>
+/* ---------- Storage layer ---------- */
+const Storage = {
+  getUser(){ try{ return localStorage.getItem("sd:user"); }catch{ return null; } },
+  setUser(n){ try{ n ? localStorage.setItem("sd:user",n) : localStorage.removeItem("sd:user"); }catch{} },
+  load(user){ try{ return JSON.parse(localStorage.getItem("sd:tasks:"+user)) || []; }catch{ return []; } },
+  save(user,tasks){ try{ localStorage.setItem("sd:tasks:"+user, JSON.stringify(tasks)); }catch{} }
+};
+
+/* ---------- Service layer ---------- */
+const Service = {
+  user:null, tasks:[],
+  start(user){ this.user=user; this.tasks=Storage.load(user); },
+  persist(){ Storage.save(this.user,this.tasks); },
+  add(title,due,priority){
+    title=title.trim(); if(!title) return false;
+    this.tasks.push({id:Date.now()+Math.random(),title,due,priority,done:false});
+    this.persist(); return true;
+  },
+  toggle(id){ const t=this.tasks.find(x=>x.id===id); if(t){t.done=!t.done; this.persist();} },
+  remove(id){ this.tasks=this.tasks.filter(x=>x.id!==id); this.persist(); },
+  today(){ const d=new Date(); d.setHours(0,0,0,0); return d; },
+  daysLeft(t){ if(!t.due) return null; return Math.round((new Date(t.due+"T00:00:00")-this.today())/864e5); },
+  query(filter,text){
+    const rank={high:0,medium:1,low:2};
+    return this.tasks
+      .filter(t=>filter==="all"||(filter==="done")===t.done)
+      .filter(t=>t.title.toLowerCase().includes(text.toLowerCase()))
+      .sort((a,b)=>a.done-b.done||(a.due||"9").localeCompare(b.due||"9")||rank[a.priority]-rank[b.priority]);
+  },
+  stats(){ const done=this.tasks.filter(t=>t.done).length; return {total:this.tasks.length,done,active:this.tasks.length-done}; },
+  reminders(){
+    const act=this.tasks.filter(t=>!t.done);
+    const over=act.filter(t=>this.daysLeft(t)!==null&&this.daysLeft(t)<0).length;
+    const soon=act.filter(t=>{const d=this.daysLeft(t);return d!==null&&d>=0&&d<=2;}).length;
+    return {over,soon};
+  }
+};
+
+/* ---------- Presentation layer ---------- */
+const $=s=>document.querySelector(s);
+let filter="all";
+
+function render(){
+  const list=$("#list"); list.textContent="";
+  const items=Service.query(filter,$("#search").value);
+  if(!items.length){ const e=document.createElement("div"); e.className="empty"; e.textContent=Service.tasks.length?"No tasks match this view.":"No tasks yet. Add your first task above."; list.appendChild(e); }
+  items.forEach(t=>{
+    const li=document.createElement("li"); li.className=t.priority+(t.done?" done":"");
+    const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=t.done; cb.setAttribute("aria-label","Mark done: "+t.title);
+    cb.onchange=()=>{Service.toggle(t.id);render();};
+    const box=document.createElement("div"); box.className="t";
+    box.textContent=t.title;
+    const s=document.createElement("small"); const d=Service.daysLeft(t);
+    s.textContent=(t.due?"Due "+t.due+(d<0&&!t.done?" (overdue)":d===0&&!t.done?" (today)":""):"No due date")+" · "+t.priority+" priority";
+    box.appendChild(s);
+    const del=document.createElement("button"); del.textContent="Delete"; del.setAttribute("aria-label","Delete: "+t.title);
+    del.onclick=()=>{Service.remove(t.id);render();};
+    li.append(cb,box,del); list.appendChild(li);
+  });
+  const st=Service.stats();
+  $("#stats").textContent=`${st.total} total · ${st.active} active · ${st.done} done`;
+  const r=Service.reminders(), a=$("#alert");
+  if(r.over||r.soon){ a.classList.remove("hidden"); a.textContent=[r.over&&`${r.over} overdue`,r.soon&&`${r.soon} due within 2 days`].filter(Boolean).join(" and ")+"."; }
+  else a.classList.add("hidden");
+}
+
+function showApp(user){
+  Service.start(user);
+  $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  $("#hello").textContent="Welcome, "+user;
+  render();
+}
+
+$("#loginForm").onsubmit=e=>{ e.preventDefault(); const n=$("#nameInput").value.trim(); if(!n) return; Storage.setUser(n); showApp(n); };
+$("#logout").onclick=()=>{ Storage.setUser(null); $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); $("#nameInput").value=""; };
+$("#add").onsubmit=e=>{ e.preventDefault(); const f=e.target;
+  if(Service.add(f.title.value,f.due.value,f.priority.value)){ f.reset(); render(); } };
+$("#search").oninput=render;
+document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{
+  filter=b.dataset.f;
+  document.querySelectorAll("[data-f]").forEach(x=>x.setAttribute("aria-pressed",x===b));
+  render();
+});
+
+const saved=Storage.getUser();
+saved ? showApp(saved) : $("#login").classList.remove("hidden");
+</script>
+</body>
+</html>
